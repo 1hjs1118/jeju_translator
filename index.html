@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>제주어 ↔ 표준어 AI 번역기</title>
+<style>
+  :root { --bg:#f4f7f6; --card:#fff; --fg:#1d2b2a; --muted:#5f716f; --accent:#0f766e; --accent2:#e8f4f2; --line:#d5e0de; --err:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif; background:var(--bg); color:var(--fg); line-height:1.5; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 8px; }
+  h1 { margin:0 0 4px; font-size:1.55rem; }
+  .sub { margin:0 0 16px; color:var(--muted); font-size:.92rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .dir { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  select, button { font:inherit; }
+  select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; min-width:150px; }
+  button { cursor:pointer; padding:8px 14px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; }
+  button.ghost { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .io { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px; }
+  @media (max-width:700px) { .io { grid-template-columns:1fr; } }
+  label.t { display:block; font-weight:600; font-size:.85rem; color:var(--muted); margin-bottom:4px; }
+  textarea { width:100%; min-height:150px; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit; resize:vertical; background:#fff; color:var(--fg); }
+  #output { background:var(--accent2); }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .grow { flex:1; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { padding:4px 10px; font-size:.85rem; background:#fff; color:var(--fg); border:1px solid var(--line); border-radius:999px; }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  #status { font-size:.9rem; color:var(--muted); }
+  #status.err { color:var(--err); }
+  progress { width:100%; height:10px; }
+  #progWrap { display:none; margin-top:8px; }
+  #progText { font-size:.8rem; color:var(--muted); margin-top:2px; word-break:break-all; }
+  #localBox { display:none; background:#fff8e6; border-color:#f0d58a; }
+  #localBox p { margin:0 0 8px; font-size:.9rem; }
+  .note { font-size:.85rem; color:var(--muted); }
+  footer { max-width:860px; margin:0 auto; padding:8px 16px 32px; font-size:.82rem; color:var(--muted); }
+  footer a { color:var(--accent); }
+  kbd { background:#eef2f1; border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:.8em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>제주어 ↔ 표준어 AI 번역기</h1>
+  <p class="sub">서버·API 없이 브라우저 안에서 직접 실행됩니다. 입력한 글은 외부로 전송되지 않습니다.</p>
+
+  <div class="card" id="localBox">
+    <p id="localMsg"><b>📂 로컬 모드</b> — 브라우저 보안 정책상 <code>file://</code> 에서는 모델 파일을 자동으로 읽을 수 없습니다. 이 폴더 안의 <code>model</code> 폴더를 직접 선택해 주세요. (파일은 업로드되지 않고 이 브라우저 안에서만 읽습니다.)</p>
+    <button id="pickBtn" type="button">📂 로컬 <code>model</code> 폴더 선택하기</button>
+    <input id="pickInput" type="file" webkitdirectory directory multiple hidden>
+  </div>
+
+  <div class="card">
+    <div class="dir">
+      <select id="from" aria-label="원문 언어"></select>
+      <button id="swap" class="ghost" type="button" title="방향 바꾸기" aria-label="번역 방향 바꾸기">⇄</button>
+      <select id="to" aria-label="번역 언어" disabled></select>
+      <span class="grow"></span>
+      <span id="status">모델 준비 중…</span>
+    </div>
+    <div id="progWrap"><progress id="prog" max="100" value="0"></progress><div id="progText"></div></div>
+
+    <div class="io">
+      <div>
+        <label class="t" for="input">원문</label>
+        <textarea id="input" placeholder="번역할 문장을 입력하세요" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label class="t" for="output">번역 결과</label>
+        <textarea id="output" readonly placeholder="여기에 번역 결과가 표시됩니다"></textarea>
+      </div>
+    </div>
+    <div class="row">
+      <button id="go" type="button" disabled>번역 <small>(Ctrl+Enter)</small></button>
+      <button id="copy" class="ghost" type="button" disabled>결과 복사</button>
+      <span id="time" class="note"></span>
+    </div>
+    <div class="chips" id="chips" aria-label="예문"></div>
+  </div>
+
+  <p class="note">ℹ️ 이 모델은 AI-Hub <b>일상 구어체 대화</b> 데이터로 학습되었습니다. 일상 대화체에서 가장 자연스럽고, 법률·뉴스·기술 문서 같은 딱딱한 문어체는 품질이 떨어질 수 있습니다. 여러 문장은 문장 부호(<code>.</code> <code>?</code> <code>!</code>) 기준으로 나누어 차례로 번역합니다.</p>
+</main>
+
+<footer>
+  <div>Powered by <a href="https://huggingface.co/postcn/Jeju-Standard_Korean_Translator" target="_blank" rel="noopener">postcn/Jeju-Standard_Korean_Translator</a> (Apache-2.0) · Training Data: AI-Hub 제주어 말뭉치</div>
+  <div>모델: PCN R&amp;S LLM Team, 2026 (Apache License 2.0). 학습 데이터: AI-Hub 제주어 방언 대화 데이터셋(한국지능정보사회진흥원, NIA) — 상업적 배포 시 AI-Hub 이용약관을 별도로 확인하세요. 본 페이지의 ONNX Q8 파일은 원본 모델을 8-bit 동적 양자화한 파생물입니다. 실행 라이브러리: Transformers.js, ONNX Runtime Web (Apache-2.0 / MIT).</div>
+</footer>
+
+<script>
+'use strict';
+/* ---------- constants (from model card / config) ---------- */
+const TOKENS = { pad:0, unk:1, bos:2, eos:3, d2s:4, s2d:5, sep:7 };
+const MAX_NEW_TOKENS = 96;
+const SAMPLES = {
+  s2d: ['저기로 쭉 가다 보면 큰 소나무가 나옵니다.', '제주도에는 수많은 관광지가 있습니다.', '어서 오세요. 밥은 먹었어요?'],
+  d2s: ['글로 죽 가당 보믄 큰큰헌 소낭이 나옵니다게.', '혼저 옵서예', '밥은 먹언?']
+};
+
+/* ---------- state ---------- */
+const $ = id => document.getElementById(id);
+const S = { tok:null, model:null, ready:false, busy:false, dir:'s2d', blobMap:new Map(), localMode:false, lib:null };
+const isHttp = location.protocol.startsWith('http');
+const BASE = new URL('./', location.href).href;           // works under /jeju_translator/ sub-path
+const MODEL_BASE = new URL('model/', location.href).href;
+const nfc = t => (t || '').normalize('NFC');
+
+function setStatus(msg, err) { const e = $('status'); e.textContent = msg; e.className = err ? 'err' : ''; }
+
+/* ---------- fetch interceptor: model/... -> user-approved Blob URLs ---------- */
+const realFetch = window.fetch.bind(window);
+window.fetch = function (input, init) {
+  try {
+    if (S.blobMap.size) {
+      const raw = typeof input === 'string' ? input : (input && input.url) || String(input);
+      const abs = new URL(raw, location.href).href.split('#')[0].split('?')[0];
+      if (abs.startsWith(MODEL_BASE)) {
+        const rel = decodeURIComponent(abs.slice(MODEL_BASE.length));
+        const url = S.blobMap.get(rel);
+        if (url) return realFetch(url, init);
+        return Promise.resolve(new Response('not found in selected folder: ' + rel, { status: 404 }));
+      }
+    }
+  } catch (e) { /* fall through */ }
+  return realFetch(input, init);
+};
+
+/* ---------- vendor loading (works on http(s) and file://) ---------- */
+function loadClassicScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('스크립트를 불러오지 못했습니다: ' + src)); document.head.appendChild(s); });
+}
+async function loadLibrary() {
+  if (S.lib) return S.lib;
+  let lib, wasmPaths;
+  if (isHttp) {
+    lib = await import(new URL('vendor/transformers.min.js', location.href).href);
+    wasmPaths = { mjs: new URL('vendor/ort-wasm-simd-threaded.mjs', location.href).href, wasm: new URL('vendor/ort-wasm-simd-threaded.wasm', location.href).href };
+  } else {
+    // file://: module scripts / fetch / wasm fetch are blocked -> classic script carrying the assets, then Blob URLs
+    await loadClassicScript('./vendor/inline-assets.js');
+    const V = window.__JEJU_VENDOR;
+    const blob = (parts, type) => URL.createObjectURL(new Blob(parts, { type }));
+    const bin = Uint8Array.from(atob(V.wasmB64), c => c.charCodeAt(0));
+    wasmPaths = { mjs: blob([V.ortMjs], 'text/javascript'), wasm: blob([bin], 'application/wasm') };
+    lib = await import(blob([V.lib], 'text/javascript'));
+    delete window.__JEJU_VENDOR;
+  }
+  const env = lib.env;
+  env.allowLocalModels = true;
+  env.allowRemoteModels = false;
+  env.localModelPath = './';
+  if (!isHttp) env.useBrowserCache = false;
+  const w = env.backends.onnx.wasm;
+  w.wasmPaths = wasmPaths;
+  w.numThreads = 1;      // no SharedArrayBuffer / cross-origin isolation on GitHub Pages or file://
+  w.proxy = false;       // no extra worker needed
+  S.lib = lib;
+  return lib;
+}
+
+/* ---------- progress ---------- */
+const fileProg = {};
+function onProgress(p) {
+  if (!p) return;
+  const wrap = $('progWrap');
+  if (p.status === 'progress' && p.file) {
+    wrap.style.display = 'block';
+    fileProg[p.file] = { loaded: p.loaded || 0, total: p.total || 0 };
+    let l = 0, t = 0; for (const k in fileProg) { l += fileProg[k].loaded; t += fileProg[k].total; }
+    const pct = t ? (l / t) * 100 : (p.progress || 0);
+    $('prog').value = pct;
+    $('progText').textContent = `${p.file.split('/').pop()} — ${(l / 1048576).toFixed(1)} / ${(t / 1048576).toFixed(1)} MiB (${pct.toFixed(0)}%)`;
+    setStatus(`모델 불러오는 중… ${pct.toFixed(0)}%`);
+  } else if (p.status === 'ready') { wrap.style.display = 'none'; }
+}
+
+/* ---------- model loading ---------- */
+async function loadModel() {
+  setStatus('런타임 불러오는 중…');
+  const lib = await loadLibrary();
+  setStatus('모델 불러오는 중…');
+  const tok = await lib.AutoTokenizer.from_pretrained('model', { progress_callback: onProgress });
+  const model = await lib.AutoModelForCausalLM.from_pretrained('model', { dtype: 'q8', device: 'wasm', progress_callback: onProgress });
+  // sanity check of the 4-token schema against the tokenizer
+  const ids = tok.convert_tokens_to_ids(['<pad>', '<unk>', '<bos>', '<eos>', '<d2s>', '<s2d>', '<sep>']);
+  const want = [0, 1, 2, 3, 4, 5, 7];
+  if (ids.join() !== want.join()) throw new Error('토크나이저 특수 토큰 ID가 예상과 다릅니다: ' + ids.join());
+  S.tok = tok; S.model = model; S.ready = true;
+  $('progWrap').style.display = 'none';
+  setStatus('준비 완료 ✔');
+  $('go').disabled = false;
+  $('localBox').style.display = 'none';
+}
+function showPicker(msg) {
+  $('localBox').style.display = 'block';
+  if (msg) $('localMsg').innerHTML = msg;
+}
+async function tryLoad() {
+  try { await loadModel(); }
+  catch (e) {
+    console.error(e);
+    setStatus('모델 로드 실패: ' + (e && e.message || e), true);
+    showPicker('<b>📂 모델을 자동으로 불러오지 못했습니다.</b> 이 폴더 안의 <code>model</code> 폴더를 직접 선택해 주세요. (파일은 업로드되지 않고 이 브라우저 안에서만 읽습니다.)');
+  }
+}
+
+/* ---------- local folder (user approved) ---------- */
+function registerFiles(entries) { // entries: [{path, file}]
+  const key = 'onnx/model_quantized.onnx';
+  const hit = entries.find(e => e.path === key || e.path.endsWith('/' + key));
+  if (!hit) throw new Error('선택한 폴더에서 onnx/model_quantized.onnx 를 찾지 못했습니다. "model" 폴더를 선택했는지 확인하세요.');
+  const prefix = hit.path.slice(0, hit.path.length - key.length);
+  for (const u of S.blobMap.values()) URL.revokeObjectURL(u);
+  S.blobMap.clear();
+  for (const e of entries) if (e.path.startsWith(prefix)) S.blobMap.set(e.path.slice(prefix.length), URL.createObjectURL(e.file));
+}
+async function walk(dirHandle, base, out) {
+  for await (const [name, h] of dirHandle.entries()) {
+    if (h.kind === 'file') out.push({ path: base + name, file: await h.getFile() });
+    else await walk(h, base + name + '/', out);
+  }
+}
+async function pickFolder() {
+  try {
+    let entries = [];
+    if (window.showDirectoryPicker) {
+      try {
+        const dir = await window.showDirectoryPicker({ mode: 'read' });
+        await walk(dir, dir.name + '/', entries);
+      } catch (e) { if (e && e.name === 'AbortError') return; $('pickInput').click(); return; }
+      await finishPick(entries);
+    } else { $('pickInput').click(); }
+  } catch (e) { setStatus(e.message, true); }
+}
+async function finishPick(entries) {
+  try {
+    registerFiles(entries);
+    S.localMode = true;
+    $('go').disabled = true;
+    await loadModel();
+  } catch (e) { console.error(e); setStatus('로컬 폴더 로드 실패: ' + (e && e.message || e), true); }
+}
+
+/* ---------- translation ---------- */
+function splitSentences(text) {
+  // split after . ? ! (followed by whitespace); keep punctuation with the sentence
+  return text.split(/(?<=[.?!])\s+/).map(s => s.trim()).filter(Boolean);
+}
+async function translateOne(text, dir) {
+  const { tok, model } = S;
+  const body = tok.encode(text, { add_special_tokens: false });
+  const ids = [TOKENS.bos, TOKENS[dir], ...Array.from(body, Number), TOKENS.sep];
+  const input_ids = new S.lib.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]);
+  const attention_mask = new S.lib.Tensor('int64', new BigInt64Array(ids.length).fill(1n), [1, ids.length]);
+  const out = await model.generate({ input_ids, attention_mask, max_new_tokens: MAX_NEW_TOKENS, do_sample: false, num_beams: 1, eos_token_id: TOKENS.eos, pad_token_id: TOKENS.pad });
+  let gen = Array.from(out.data ? out.data : out[0].data, Number);
+  const total = out.dims ? out.dims[1] : gen.length;
+  gen = gen.slice(ids.length, total);                  // drop the prompt
+  const e = gen.indexOf(TOKENS.eos); if (e >= 0) gen = gen.slice(0, e);
+  return nfc(tok.decode(gen, { skip_special_tokens: true })).trim();
+}
+async function translate(text, dir) {
+  const lines = nfc(text).split(/\r?\n/);
+  const res = [];
+  for (const line of lines) {
+    if (!line.trim()) { res.push(''); continue; }
+    const parts = [];
+    for (const s of splitSentences(line)) parts.push(await translateOne(s, dir));
+    res.push(parts.join(' '));
+  }
+  return res.join('\n');
+}
+async function run() {
+  if (!S.ready || S.busy) return;
+  const text = $('input').value;
+  if (!text.trim()) { setStatus('번역할 문장을 입력하세요.'); return; }
+  S.busy = true; $('go').disabled = true; setStatus('번역 중…');
+  const t0 = performance.now();
+  try {
+    const r = await translate(text, S.dir);
+    $('output').value = r;
+    $('time').textContent = `⏱ ${Math.round(performance.now() - t0)} ms`;
+    $('copy').disabled = !r;
+    setStatus('준비 완료 ✔');
+  } catch (e) { console.error(e); setStatus('번역 실패: ' + (e && e.message || e), true); }
+  finally { S.busy = false; $('go').disabled = !S.ready; }
+}
+
+/* ---------- UI ---------- */
+function renderDir() {
+  $('from').innerHTML = `<option value="s2d">표준어 → 제주어</option><option value="d2s">제주어 → 표준어</option>`;
+  $('from').value = S.dir;
+  $('to').style.display = 'none';
+  renderChips();
+}
+function renderChips() {
+  const box = $('chips'); box.innerHTML = '';
+  for (const s of SAMPLES[S.dir]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = s;
+    b.onclick = () => { $('input').value = s; $('output').value = ''; $('time').textContent = ''; if (S.ready) run(); };
+    box.appendChild(b);
+  }
+}
+$('from').addEventListener('change', e => { S.dir = e.target.value; renderDir(); $('output').value = ''; });
+$('swap').addEventListener('click', () => {
+  S.dir = S.dir === 'd2s' ? 's2d' : 'd2s';
+  const out = $('output').value; if (out) { $('input').value = out; }
+  $('output').value = ''; $('time').textContent = '';
+  renderDir();
+});
+$('go').addEventListener('click', run);
+$('input').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); } });
+$('copy').addEventListener('click', async () => {
+  const v = $('output').value;
+  try { await navigator.clipboard.writeText(v); } catch (_) { $('output').select(); document.execCommand('copy'); }
+  setStatus('복사했습니다 ✔'); setTimeout(() => S.ready && setStatus('준비 완료 ✔'), 1200);
+});
+$('pickBtn').addEventListener('click', pickFolder);
+$('pickInput').addEventListener('change', e => {
+  const entries = Array.from(e.target.files).map(f => ({ path: f.webkitRelativePath || f.name, file: f }));
+  e.target.value = ''; finishPick(entries);
+});
+
+/* ---------- boot ---------- */
+renderDir();
+window.__jeju = S; // for tests / debugging
+if (isHttp) { tryLoad(); }
+else { setStatus('로컬 모드: model 폴더를 선택해 주세요.'); showPicker(); }
+</script>
+</body>
+</html>

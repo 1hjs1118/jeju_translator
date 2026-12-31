@@ -1,0 +1,7 @@
+# for convert_to_onnx.py only (the web app itself needs nothing installed)
+torch
+transformers>=4.57
+optimum[onnxruntime]>=2.0
+sentencepiece
+onnx
+accelerate
