@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>제주어 ↔ 표준어 로컬 AI 번역기</title>
+  <style>
+    :root {
+      --primary: #f97316;
+      --primary-hover: #ea580c;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "맑은 고딕", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 0 16px;
+      line-height: 1.5;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .badge {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #ffedd5;
+      color: #c2410c;
+      font-weight: 600;
+    }
+    #status-box {
+      background: #f1f5f9;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      margin-bottom: 16px;
+    }
+    #local-picker-box {
+      display: none;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed #cbd5e1;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    select {
+      flex: 1;
+      padding: 10px 12px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+    }
+    button {
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; width: 100%; font-size: 1.05rem; padding: 12px; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #cbd5e1; cursor: not-allowed; }
+    .btn-secondary { background: #e2e8f0; color: var(--text); }
+    .btn-secondary:hover { background: #cbd5e1; }
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      resize: vertical;
+      font-family: inherit;
+    }
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 6px 0 12px;
+    }
+    .samples {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .sample-chip {
+      font-size: 0.8rem;
+      padding: 5px 10px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: #334155;
+    }
+    .sample-chip:hover { background: #e2e8f0; }
+    .output-wrapper {
+      margin-top: 18px;
+      position: relative;
+    }
+    #output {
+      min-height: 84px;
+      padding: 14px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      white-space: pre-wrap;
+      font-size: 1.05rem;
+    }
+    .output-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    footer {
+      margin-top: 18px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.6;
+    }
+    footer a { color: #475569; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <header>
+      <h1>🍊 제주어 ↔ 표준어 AI 번역기</h1>
+      <span class="badge" id="mode-badge">초기화 중...</span>
+    </header>
+
+    <div id="status-box">
+      <div id="status-text">모델 환경을 확인하는 중입니다...</div>
+      <div id="local-picker-box">
+        <p style="margin: 0 0 8px; font-size: 0.85rem; color: #334155;">
+          로컬 파일(<code>file://</code>)로 직접 실행되었습니다. 보안 정책상 같은 폴더에 있는 <strong><code>model</code></strong> 폴더를 한 번 선택해 주세요.
+        </p>
+        <button type="button" class="btn-secondary" id="pick-dir-btn">📂 로컬 model 폴더 선택하기</button>
+        <input type="file" id="fallback-dir-input" webkitdirectory directory multiple style="display:none" />
+      </div>
+    </div>
+
+    <div class="controls">
+      <select id="direction">
+        <option value="<s2d>">표준어 → 제주어 (&lt;s2d&gt;)</option>
+        <option value="<d2s>">제주어 → 표준어 (&lt;d2s&gt;)</option>
+      </select>
+      <button type="button" class="btn-secondary" id="swap-btn" title="번역 방향 전환">⇄ 전환</button>
+    </div>
+
+    <textarea id="input" rows="4" placeholder="번역할 문장을 입력하세요. (Ctrl + Enter로 바로 번역)"></textarea>
+    <div class="meta-row">
+      <span>구어체 대화 학습 모델 (짧은 문장 단위 입력 권장)</span>
+      <span id="char-count">0자</span>
+    </div>
+
+    <div class="samples">
+      <button type="button" class="sample-chip" data-dir="<s2d>" data-text="제주도에는 수많은 관광지가 있습니다.">예문1: 제주도에는 수많은 관광지가 있습니다.</button>
+      <button type="button" class="sample-chip" data-dir="<s2d>" data-text="저기로 쭉 가다 보면 큰 소나무가 나옵니다.">예문2: 저기로 쭉 가다 보면 큰 소나무가 나옵니다.</button>
+      <button type="button" class="sample-chip" data-dir="<d2s>" data-text="글로 죽 가당 보믄 큰큰헌 소낭이 나옵니다게.">예문3(제주어): 글로 죽 가당 보믄 큰큰헌 소낭이 나옵니다게.</button>
+    </div>
+
+    <button type="button" class="btn-primary" id="translate-btn" disabled>모델 로딩 대기 중...</button>
+
+    <div class="output-wrapper">
+      <div id="output">여기에 번역 결과가 표시됩니다.</div>
+      <div class="output-footer">
+        <span id="latency"></span>
+        <button type="button" class="btn-secondary" id="copy-btn" style="padding: 5px 10px; font-size: 0.82rem;">결과 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Powered by <a href="https://huggingface.co/postcn/Jeju-Standard_Korean_Translator" target="_blank" rel="noopener">postcn/Jeju-Standard_Korean_Translator</a> (PCN R&amp;S LLM Team, Apache-2.0)<br />
+    Training Data: AI-Hub 제주어 방언 말뭉치 (한국지능정보사회진흥원, NIA) · 브라우저 내 100% 로컬 추론
+  </footer>
+
+  <script type="module">
+    import { AutoTokenizer, AutoModelForCausalLM, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.0';
+
+    const statusText = document.getElementById('status-text');
+    const localPickerBox = document.getElementById('local-picker-box');
+    const modeBadge = document.getElementById('mode-badge');
+    const translateBtn = document.getElementById('translate-btn');
+    const inputEl = document.getElementById('input');
+    const outputEl = document.getElementById('output');
+    const directionEl = document.getElementById('direction');
+    const latencyEl = document.getElementById('latency');
+
+    let tokenizer = null;
+    let model = null;
+    const localBlobMap = new Map();
+
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (resource, init) => {
+      const urlStr = typeof resource === 'string' ? resource : resource.url;
+      for (const [relPath, blobUrl] of localBlobMap.entries()) {
+        if (urlStr.endsWith(relPath)) {
+          return originalFetch(blobUrl, init);
+        }
+      }
+      return originalFetch(resource, init);
+    };
+
+    async function loadModel() {
+      try {
+        env.allowLocalModels = true;
+        env.allowRemoteModels = false;
+        env.localModelPath = './';
+
+        statusText.textContent = '토크나이저 및 8-bit ONNX 모델 불러오는 중... (첫 실행 시 수 초 소요)';
+        tokenizer = await AutoTokenizer.from_pretrained('model');
+        model = await AutoModelForCausalLM.from_pretrained('model', {
+          dtype: 'q8',
+          progress_callback: (info) => {
+            if (info.status === 'progress' && info.file) {
+              const pct = info.progress ? info.progress.toFixed(1) : 0;
+              statusText.textContent = `로딩 중: ${info.file} (${pct}%)`;
+            }
+          }
+        });
+
+        statusText.textContent = '✅ 모델 준비 완료! 모든 번역은 기기 내부에서 로컬로 처리됩니다.';
+        translateBtn.disabled = false;
+        translateBtn.textContent = '번역하기';
+        localPickerBox.style.display = 'none';
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = '❌ 모델 자동 로드 실패: 로컬 model 폴더를 직접 선택해 주세요.';
+        localPickerBox.style.display = 'block';
+      }
+    }
+
+    async function registerLocalFiles(fileEntries) {
+      localBlobMap.clear();
+      for (const { relativePath, file } of fileEntries) {
+        const normalized = relativePath.replace(/^.*?model\//, 'model/');
+        const finalKey = normalized.startsWith('model/') ? normalized : `model/${normalized}`;
+        localBlobMap.set(finalKey, URL.createObjectURL(file));
+      }
+      modeBadge.textContent = '💻 로컬 폴더 승인 모드';
+      await loadModel();
+    }
+
+    async function readDirRecursive(dirHandle, prefix = '') {
+      const results = [];
+      for await (const [name, handle] of dirHandle.entries()) {
+        const path = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === 'file') {
+          results.push({ relativePath: path, file: await handle.getFile() });
+        } else if (handle.kind === 'directory') {
+          results.push(...await readDirRecursive(handle, path));
+        }
+      }
+      return results;
+    }
+
+    document.getElementById('pick-dir-btn').addEventListener('click', async () => {
+      if (window.showDirectoryPicker) {
+        try {
+          const dirHandle = await window.showDirectoryPicker();
+          const entries = await readDirRecursive(dirHandle, dirHandle.name);
+          await registerLocalFiles(entries);
+        } catch (e) {
+          if (e.name !== 'AbortError') alert('폴더 읽기 오류: ' + e.message);
+        }
+      } else {
+        document.getElementById('fallback-dir-input').click();
+      }
+    });
+
+    document.getElementById('fallback-dir-input').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
+      const entries = files.map(f => ({ relativePath: f.webkitRelativePath, file: f }));
+      await registerLocalFiles(entries);
+    });
+
+    function splitSentences(text) {
+      return text
+        .split(/(?<=[.?!])\s+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    async function translateSentence(sentence, dirTag) {
+      const normalized = sentence.normalize('NFC');
+      const prompt = `<bos>${dirTag}${normalized}<sep>`;
+      const inputs = await tokenizer(prompt, { add_special_tokens: false });
+      const eosId = tokenizer.convert_tokens_to_ids('<eos>');
+
+      const outputs = await model.generate({
+        ...inputs,
+        max_new_tokens: 96,
+        do_sample: false,
+        eos_token_id: eosId,
+      });
+
+      const promptLen = inputs.input_ids.dims[1];
+      const genIds = outputs.slice(null, [promptLen, null]);
+      return tokenizer.batch_decode(genIds, { skip_special_tokens: true })[0].trim();
+    }
+
+    async function runTranslation() {
+      const rawText = inputEl.value.trim();
+      if (!rawText || !model) return;
+
+      translateBtn.disabled = true;
+      translateBtn.textContent = '번역 중...';
+      outputEl.textContent = '번역을 생성하고 있습니다...';
+      latencyEl.textContent = '';
+
+      const t0 = performance.now();
+      try {
+        const dirTag = directionEl.value;
+        const sentences = splitSentences(rawText);
+        const translatedParts = [];
+
+        for (const s of sentences) {
+          translatedParts.push(await translateSentence(s, dirTag));
+        }
+
+        const elapsed = Math.round(performance.now() - t0);
+        outputEl.textContent = translatedParts.join(' ');
+        latencyEl.textContent = `소요 시간: ${elapsed}ms (${sentences.length}문장)`;
+      } catch (err) {
+        outputEl.textContent = '번역 중 오류가 발생했습니다: ' + err.message;
+      } finally {
+        translateBtn.disabled = false;
+        translateBtn.textContent = '번역하기';
+      }
+    }
+
+    translateBtn.addEventListener('click', runTranslation);
+    inputEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') runTranslation();
+    });
+    inputEl.addEventListener('input', () => {
+      document.getElementById('char-count').textContent = `${inputEl.value.length}자`;
+    });
+
+    document.getElementById('swap-btn').addEventListener('click', () => {
+      directionEl.value = directionEl.value === '<s2d>' ? '<d2s>' : '<s2d>';
+      const currentOut = outputEl.textContent;
+      if (currentOut && !currentOut.startsWith('여기에') && !currentOut.startsWith('번역')) {
+        inputEl.value = currentOut;
+        document.getElementById('char-count').textContent = `${inputEl.value.length}자`;
+      }
+    });
+
+    document.querySelectorAll('.sample-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        directionEl.value = btn.dataset.dir;
+        inputEl.value = btn.dataset.text;
+        document.getElementById('char-count').textContent = `${inputEl.value.length}자`;
+        if (!translateBtn.disabled) runTranslation();
+      });
+    });
+
+    document.getElementById('copy-btn').addEventListener('click', () => {
+      navigator.clipboard.writeText(outputEl.textContent);
+      const copyBtn = document.getElementById('copy-btn');
+      copyBtn.textContent = '복사됨!';
+      setTimeout(() => copyBtn.textContent = '결과 복사', 1500);
+    });
+
+    if (window.location.protocol.startsWith('http')) {
+      modeBadge.textContent = '🌐 웹 / GitHub Pages 자동 모드';
+      loadModel();
+    } else {
+      modeBadge.textContent = '💻 로컬 파일 모드 (폴더 승인 필요)';
+      statusText.textContent = '로컬 실행 감지됨: 아래 버튼을 눌러 model 폴더를 선택해 주세요.';
+      localPickerBox.style.display = 'block';
+    }
+  </script>
+</body>
+</html>
